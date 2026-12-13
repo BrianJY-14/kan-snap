@@ -93,16 +93,24 @@ class KANBSpline(nn.Module):
         return torch.einsum("...ik,iok->...o", self._bases(x), self.w) + self.bias
 
 class KANChebyshev(nn.Module):
-    """Polinomios de Chebyshev. Mahmoud et al. (2025). tanh acota el dominio a [-1,1]."""
-    def __init__(self, n_in, n_out, grado=5):
+    """Polinomios de Chebyshev. Mahmoud et al. (2025). tanh acota el dominio a [-1,1].
+
+    `acotar=0` quita esa tangente hiperbolica. Es el control que separa las dos
+    cosas que esta base hace a la vez: acotar la entrada y expandirla en una
+    base polinomica. Medido el 13 de diciembre de 2026 sobre la distribucion
+    real de entrada ya normalizada, sin el tanh la salida sale en 1.4e+04 y el
+    gradiente en 5.6e+05 ya en la inicializacion, contra 2.2 y 4.1e+03 con el.
+    """
+    def __init__(self, n_in, n_out, grado=5, acotar=True):
         super().__init__()
+        self.acotar = bool(int(acotar))
         self.n_in, self.n_out, self.K = n_in, n_out, grado + 1
         self.w = nn.Parameter(torch.randn(n_in, n_out, self.K) / math.sqrt(n_in * self.K))
         self.bias = nn.Parameter(torch.zeros(n_out))
 
     def forward(self, x):
         x = self._normalizar_entrada(x)
-        t = torch.tanh(x).unsqueeze(-1)
+        t = (torch.tanh(x) if getattr(self, "acotar", True) else x).unsqueeze(-1)
         Ts = [torch.ones_like(t), t]
         for _ in range(2, self.K):
             Ts.append(2 * t * Ts[-1] - Ts[-2])
@@ -507,6 +515,25 @@ CONDICIONES = [
     # Con el residuo puesto y los anchos viejos el desajuste era +68 y -50.
     ("7_kan_iso",       "num_desc 256 128 64 57 1",      "gaussiana", dict(K=8)),
     ("8_mlp_ampliado",  "num_desc 256 128 64 72 1",      "linear",    {}),
+    # Anadidas el 13 de diciembre de 2026: la sonda de mecanismo.
+    #
+    # La ventaja de Chebyshev sobre el MLP crece con la tasa: -2.9 % a 2e-5 y
+    # lote 50, -13.5 % a 3e-4, -47.8 % a 3e-4 con lote 4. El bloque hace tres
+    # cosas a la vez —acota con tanh, expande en base polinomica, y combina
+    # linealmente— y mientras no se separen, la robustez es atribuible al
+    # acotamiento y no a la base.
+    #
+    #   9_cheby_g1    grado 1 ES exactamente una salida lineal sobre tanh(x):
+    #                 verificado numericamente, diferencia 2.4e-07 contra una
+    #                 nn.Linear sobre tanh. Es el control "basta con acotar".
+    #                 Si aguanta como el grado 5, la robustez no es de la base.
+    #
+    #   10_cheby_crudo  grado 5 sin el tanh. Es el control "el acotamiento hace
+    #                 falta". Su resultado es predecible y no necesita GPU: a la
+    #                 inicializacion ya sale con gradiente 5.6e+05. Se deja
+    #                 definida por completitud, no para gastar cola en ella.
+    ("9_cheby_g1",      "num_desc 256 128 64 64 1",      "chebyshev", dict(grado=1)),
+    ("10_cheby_crudo",  "num_desc 256 128 64 64 1",      "chebyshev", dict(grado=5, acotar=0)),
 ]
 
 # ======================================================================
