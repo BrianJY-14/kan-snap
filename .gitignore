@@ -17,6 +17,9 @@ logs/
 *_metrics.dat
 system_metrics.csv
 FitTorch_Pytorch.pt
+# ...salvo los pesos del caso base, que SI viajan: el arreglo 0 de la
+# hoja de ejecucion los evalua para verificar el cauce.
+!referencia/FitTorch_Pytorch.pt
 *.snapcoeff
 *.snapparam
 
